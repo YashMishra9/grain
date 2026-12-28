@@ -8,3 +8,6 @@ Keep the tab visible while exporting. MediaRecorder captures the canvas, then Me
 If MediaRecorder drops frames and WebCodecs is supported, Grain renders again directly from the canvas to recover all 300 frames.
 
 
+Remove background runs MediaPipe Selfie Segmentation in your browser when requested. The video shows the person over black. Save PNG preserves transparency and the uncropped image dimensions up to 4096 px on the longest side. Edges can be imperfect. The Vite config copies the MediaPipe runtime and models from npm so they are served from the same site.
+
+Stipple projects grains along individual bent paths onto a two-pixel screen grid. Their final intensities come from the selected image, and the zoom keeps sampling the same grain thresholds.

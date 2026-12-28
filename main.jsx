@@ -1,3 +1,4 @@
+import { isolate, savePNG } from "./person";
 import React, { useRef, useState, useEffect } from "react";
 import { createRoot } from "react-dom/client";
 import { renderer } from "./render";
@@ -18,6 +19,31 @@ function App() {
     [error, E] = useState(""),
     [drag, D] = useState(false),
     [custom, C] = useState(false);
+  const [removed, setRemoved] = useState(false),
+    [working, setWorking] = useState(false);
+  async function background() {
+    if (!e.original || working || busy) return;
+    E("");
+    if (removed) {
+      e.img = e.original;
+      setRemoved(false);
+      restart();
+      return;
+    }
+    setWorking(true);
+    e.processing = true;
+    try {
+      e.person ??= await isolate(e.original);
+      e.img = e.person.black;
+      setRemoved(true);
+      restart();
+    } catch {
+      E("Could not isolate the person. Try another photo or enable WebGL.");
+    } finally {
+      e.processing = false;
+      setWorking(false);
+    }
+  }
   const total = look === 0 ? 694 : 300;
   const seconds = look === 0 ? "23.13" : "10";
   Object.assign(e, {
@@ -33,14 +59,14 @@ function App() {
     P(false);
   }
   async function load(file) {
-    if (e.recording) return;
+    if (e.recording || e.processing) return;
     const id = (e.loadId = Symbol()),
       img = new Image();
     E("");
     try {
       img.src = file ? URL.createObjectURL(file) : "./demo.png";
       await img.decode();
-      if (id !== e.loadId || e.recording) return;
+      if (id !== e.loadId || e.recording || e.processing) return;
       if (Math.max(img.width, img.height) > 4096) {
         const s = 4096 / Math.max(img.width, img.height);
         const c = document.createElement("canvas");
@@ -49,6 +75,9 @@ function App() {
         c.getContext("2d").drawImage(img, 0, 0, c.width, c.height);
         e.img = c;
       } else e.img = img;
+      e.original = e.img;
+      e.person = null;
+      setRemoved(false);
       restart();
       P(false);
       R(true);
@@ -182,7 +211,10 @@ function App() {
           <i />
           Grain
         </h1>
-        <button disabled={busy} onClick={() => input.current.click()}>
+        <button
+          disabled={busy || working}
+          onClick={() => input.current.click()}
+        >
           <span>＋</span> {custom ? "Replace" : "Add photo"}
         </button>
       </header>
@@ -207,7 +239,7 @@ function App() {
         <footer>
           <button
             aria-label={paused ? "Play" : "Pause"}
-            disabled={busy}
+            disabled={busy || working}
             onClick={() => P(!paused)}
           >
             {paused ? "▶" : "❚❚"}
@@ -215,7 +247,7 @@ function App() {
           <button
             aria-label="Replay from start"
             title="Replay from start"
-            disabled={busy}
+            disabled={busy || working}
             onClick={restart}
           >
             <svg
@@ -235,7 +267,7 @@ function App() {
           {seconds}s
         </footer>
       </section>
-      <fieldset disabled={busy}>
+      <fieldset disabled={busy || working}>
         <nav>
           {["Stipple", "Scanline", "Grain only"].map((s, i) => (
             <button
@@ -275,6 +307,24 @@ function App() {
             }}
           />
         </label>
+        <div className="person">
+          <label htmlFor="remove">
+            {working ? "Isolating person…" : "Remove background"}
+          </label>
+          {removed && (
+            <button className="png" onClick={() => savePNG(e.person.cut)}>
+              Save PNG ↓
+            </button>
+          )}
+          <button
+            id="remove"
+            role="switch"
+            disabled={!ready}
+            aria-label="Remove background"
+            aria-checked={removed}
+            onClick={background}
+          />
+        </div>
         <button className="export" disabled={!ready} onClick={record}>
           <svg
             width="18"

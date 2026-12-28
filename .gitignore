@@ -3,3 +3,4 @@ dist/
 check.cjs
 *.mp4
 *.webm
+public/person/

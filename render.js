@@ -1,3 +1,4 @@
+import { swarm } from "./swarm";
 const W = 1080,
   H = 1920,
   angle = 0.22;
@@ -160,7 +161,7 @@ precision highp float;
 uniform sampler2D photo,desk,pattern;
 uniform float speed,t,seed,look,laptop;
 uniform vec2 size,res;
-uniform sampler2D intro;
+uniform sampler2D intro,particles;
 uniform vec3 crop;
 uniform vec2 phase;
 void main(){
@@ -181,34 +182,15 @@ void main(){
    vec3 raw=texture2D(photo,coord).rgb;
 
    float l=dot(raw,vec3(.2126,.7152,.0722));
-   float dotValue=texture2D(pattern,px/256.).r;
+
    float grain=texture2D(pattern,(px+floor(vec2(137.,293.)*seed))/256.).r;
    float vignette=1.-.97*smoothstep(.23,.59,length(q*vec2(1.05,1.)));
    l=pow(clamp((l-.072)*1.18,0.,1.),.77)*vignette;
    float f=floor(t*694.+.001);
-   // A moving cloud crosses the screen, then settles from right to left.
-   vec2 drift=vec2(f*5.,-f*1.7);
-   vec2 cell=floor(mat2(.88,-.47,.47,.88)*(px-drift)/vec2(2.65,1.9));
-   float dust=texture2D(pattern,(cell+.5)/256.).r;
-   float scatter=texture2D(pattern,(cell.yx+vec2(29.,71.5))/256.).r;
-   float edge=f+q.x*48.+(dust-.5)*15.;
-   float clear=smoothstep(87.,116.,edge);
-   float light=smoothstep(42.,78.,f-q.x*38.);
-   if(f<138.){
-     vec2 delta=vec2(dust-.5,scatter-.5)*vec2(.58,.29)*(1.-clear);
-     float loose=dot(texture2D(photo,coord+delta).rgb,vec3(.2126,.7152,.0722));
-     vec2 cloud=q+vec2(.21*(1.-smoothstep(50.,96.,f)),.025)+delta*.31;
-     float density=(1.-smoothstep(.15,.52,length(cloud)))*light;
-     float sparks=density*(.22+.64*loose);
-     float speck=step(.99-sparks,.75*scatter+.25*grain);
-     float mist=mix(sparks,speck,.8);
-     l=mix(mist,l,clear);
-   }
-   vec2 fixedCell=floor(mat2(.8,-.6,.6,.8)*px/1.85);
-   float fine=texture2D(pattern,(fixedCell+.5)/256.).r;
-   float threshold=mix(grain,mix(dotValue,fine,.78),.93*clear);
-   float print=mix(l,smoothstep(threshold-.044,threshold+.044,l),.56);
-   print=clamp(print+(grain-.5)*.28,0.,1.)*smoothstep(.0,.08,l);
+   float threshold=texture2D(pattern,(floor(px/2.)+.5)/256.).r;
+   float print=.24*l+.76*step(threshold,l);
+   if(f>=41. && f<144.)print=texture2D(particles,uv).r;
+   print=clamp(print*(.86+grain*.28),0.,1.);
    vec3 ink=print*vec3(1.,.866,.811);
    float scroll=.38*smoothstep(0.,40.,f);
    vec2 offset=vec2(-.47,.496)*scroll*(1.-smoothstep(.35,.49,abs(q.y)));
@@ -269,14 +251,26 @@ export function renderer(canvas) {
   gl.vertexAttribPointer(a, 2, gl.FLOAT, false, 0, 0);
   const loc = (name) => gl.getUniformLocation(program, name);
   const T = gl.TEXTURE_2D;
-  ["photo", "desk", "pattern", "intro"].forEach((name, i) => {
+  ["photo", "desk", "pattern", "intro", "particles"].forEach((name, i) => {
     gl.activeTexture(gl.TEXTURE0 + i);
     gl.bindTexture(T, gl.createTexture());
     gl.uniform1i(loc(name), i);
     for (const k of [gl.TEXTURE_MAG_FILTER, gl.TEXTURE_MIN_FILTER])
-      gl.texParameteri(T, k, i === 2 ? gl.NEAREST : gl.LINEAR);
+      gl.texParameteri(T, k, i === 2 || i === 4 ? gl.NEAREST : gl.LINEAR);
     for (const k of [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T])
       gl.texParameteri(T, k, i === 2 ? gl.REPEAT : gl.CLAMP_TO_EDGE);
+    if (i === 4)
+      gl.texImage2D(
+        T,
+        0,
+        gl.LUMINANCE,
+        540,
+        960,
+        0,
+        gl.LUMINANCE,
+        gl.UNSIGNED_BYTE,
+        null,
+      );
     if (i === 1 || i === 3)
       gl.texImage2D(
         T,
@@ -305,6 +299,7 @@ export function renderer(canvas) {
   const u = ["speed", "t", "seed", "look", "laptop"].map(loc),
     size = loc("size"),
     res = loc("res");
+  const fly = swarm(dots);
   let last;
   return (img, t, { speed, look, laptop }) => {
     if (last !== img) {
@@ -313,6 +308,22 @@ export function renderer(canvas) {
       last = img;
     }
     const [z, x, y, reveal, focus] = motion(img, t, speed, laptop);
+    const frame = Math.floor(t * 694 + 0.001);
+    if (!look && frame >= 41 && frame < 144) {
+      gl.activeTexture(gl.TEXTURE4);
+      gl.texSubImage2D(
+        T,
+        0,
+        0,
+        0,
+        540,
+        960,
+        gl.LUMINANCE,
+        gl.UNSIGNED_BYTE,
+        fly(img, laptop, [z, x, y], frame),
+      );
+      gl.activeTexture(gl.TEXTURE0);
+    }
     gl.uniform3f(crop, z, x, y);
     gl.uniform2f(phase, reveal, focus);
     gl.viewport(0, 0, canvas.width, canvas.height);
@@ -324,6 +335,7 @@ export function renderer(canvas) {
   };
 }
 function cpu(canvas, desk, intro) {
+  const fly = swarm(dots);
   const p = canvas.getContext("2d", { willReadFrequently: true });
   return (img, t, { speed, look, laptop }) => {
     const w = canvas.width,
@@ -372,6 +384,9 @@ function cpu(canvas, desk, intro) {
     p.restore();
     const data = p.getImageData(0, 0, w, h),
       d = data.data;
+    const frame = Math.floor(t * 694 + 0.001),
+      field =
+        !look && frame < 144 ? fly(img, laptop, [zoom, cx, cy], frame) : null;
     const cs = Math.cos(theta),
       sn = Math.sin(theta);
     for (let i = 0; i < d.length; i += 4) {
@@ -380,38 +395,13 @@ function cpu(canvas, desk, intro) {
       if (laptop && Math.abs((y - 840) * cs - (x - 540) * sn) > 620) continue;
       let l = d[i] * 0.2126 + d[i + 1] * 0.7152 + d[i + 2] * 0.0722;
       if (!look) {
-        const f = t * 694,
-          qx = (x - 540) / 1240,
-          qy = (y - 840) / 1240;
-        const noise = Math.random();
-        const u = Math.floor((x - f * 5) / 2.65),
-          v = Math.floor((y + f * 1.7) / 1.9);
-        const dust = dots[((v & 255) << 8) + (u & 255)] / 255;
-        const settled = smooth(87, 116, f + qx * 48 + (dust - 0.5) * 15);
-        const stable =
-          dots[
-            ((Math.floor(y / 1.85) & 255) << 8) + (Math.floor(x / 1.85) & 255)
-          ] / 255;
-        const threshold =
-          noise * (1 - 0.93 * settled) + stable * 0.93 * settled;
-        let lum = Math.max(0, Math.min(1, (l / 255 - 0.072) * 1.18)) ** 0.77;
-        if (settled < 1) {
-          const density =
-            (1 - smooth(0.15, 0.52, Math.sqrt(qx * qx + qy * qy))) *
-            smooth(42, 78, f - qx * 38);
-          const sparks = density * (0.28 + 0.58 * lum);
-          lum =
-            lum * settled +
-            (1 - settled) *
-              (0.2 * sparks +
-                (0.75 * dust + 0.25 * noise > 0.99 - sparks ? 0.8 : 0));
-        }
+        const threshold = dots[((y >> 1) & 255) * 256 + ((x >> 1) & 255)] / 255;
+        const lum = Math.min(1, Math.max(0, (l / 255 - 0.072) * 1.18)) ** 0.77;
         l =
-          255 *
-          (0.44 * lum +
-            0.56 * smooth(threshold - 0.044, threshold + 0.044, lum) +
-            (noise - 0.5) * 0.28) *
-          smooth(0, 0.08, lum);
+          (field
+            ? field[(y >> 1) * 540 + (x >> 1)]
+            : 255 * (0.24 * lum + 0.76 * (lum > threshold ? 1 : 0))) *
+          (0.86 + 0.28 * Math.random());
       }
       if (look === 1) l *= 0.83 + 0.17 * Math.cos(y * 1.0472);
       if (look) l += (Math.random() - 0.5) * 59;
@@ -422,4 +412,3 @@ function cpu(canvas, desk, intro) {
     p.putImageData(data, 0, 0);
   };
 }
-
