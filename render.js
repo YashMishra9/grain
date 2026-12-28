@@ -29,18 +29,49 @@ function smooth(a, b, t) {
   const f = Math.min(1, Math.max(0, (t - a) / (b - a)));
   return f * f * (3 - 2 * f);
 }
+// Reference eye separation in a 180px-wide decode, indexed by 30fps frame.
+const spacing = [
+  [0, 42],
+  [150, 42],
+  [177, 42],
+  [204, 43],
+  [231, 43],
+  [258, 44],
+  [285, 47],
+  [312, 51],
+  [339, 56],
+  [366, 62],
+  [393, 69],
+  [420, 77],
+  [447, 84],
+  [474, 92],
+  [501, 101],
+  [528, 111],
+  [555, 121],
+  [582, 133],
+  [609, 146],
+  [636, 158],
+  [663, 165],
+  [693, 165],
+];
+function eyeSpacing(frame) {
+  for (let i = 1; i < spacing.length; i++) {
+    const [a, x] = spacing[i - 1],
+      [b, y] = spacing[i];
+    if (frame <= b) return x + ((y - x) * (frame - a)) / (b - a);
+  }
+  return 165;
+}
 function motion(img, t, speed, laptop) {
   const wide = img.width > img.height;
-  const progress = Math.max(0, (t - 0.165) / 0.835);
-  const z =
-    (laptop ? (wide ? 1.48 : 1.08) : 1.16) * (1 + speed * 9 * progress ** 1.6);
-  const x = wide ? 0.522 : 0.5,
-    y = wide ? 0.354 : 0.43;
-  const reveal = laptop ? smooth(0.065, 0.1, t) * (1 - smooth(0.956, 1, t)) : 1;
-  const focus = laptop
-    ? smooth(0.092, 0.183, t) * (1 - smooth(0.93, 0.987, t))
-    : 1;
-  return [z, x, y + 0.068 / z, reveal, focus];
+  const frame = Math.floor(t * 694 + 1e-5);
+  const progress = (eyeSpacing(frame) - 42) / 123;
+  const z = (laptop ? (wide ? 1.2 : 1.08) : 1.16) * (1 + speed * 16 * progress);
+  const x = wide ? 0.518 : 0.5,
+    y = wide ? 0.345 : 0.43;
+  const reveal = laptop ? Number(frame >= 41) : 1;
+  const focus = laptop ? smooth(88, 121, frame) : 1;
+  return [z, x + (0.007 * progress) / z, y + 0.065 / z, reveal, focus];
 }
 function frame(stipple = false) {
   const c = document.createElement("canvas");
@@ -148,18 +179,23 @@ void main(){
  if(look<.5){
    vec2 coord=crop.yz+d/crop.x;
    vec3 raw=texture2D(photo,coord).rgb;
-   if(laptop<.5)raw=mix(raw,texture2D(photo,crop.yz+d/1.16).rgb,smoothstep(.92,1.,t));
+
    float l=dot(raw,vec3(.2126,.7152,.0722));
    float dotValue=texture2D(pattern,px/256.).r;
    float grain=texture2D(pattern,(px+floor(vec2(137.,293.)*seed))/256.).r;
    float vignette=1.-.97*smoothstep(.23,.59,length(q*vec2(1.05,1.)));
    l=pow(clamp((l-.072)*1.18,0.,1.),.77)*vignette;
-   l=mix(vignette*.38,l,phase.y);
-   float threshold=mix(grain,dotValue,.90*phase.y);
+   float f=floor(t*694.+.001);
+   float edge=f+q.x*63.+(grain-.5)*13.;
+   float clear=laptop>.5?smoothstep(89.,119.,edge):1.;
+   float light=smoothstep(41.,79.,f-q.x*36.);
+   float haze=light*mix(vignette*.50,l,.63*smoothstep(65.,100.,f));
+   l=mix(haze,l,clear);
+   float threshold=mix(grain,dotValue,.90*clear);
    float print=mix(l,smoothstep(threshold-.065,threshold+.065,l),.41);
    print=clamp(print+(grain-.5)*.25,0.,1.)*smoothstep(.0,.085,l);
    vec3 ink=print*vec3(1.,.866,.811);
-   float scroll=min(t,.1)*1.25*(1.-smoothstep(.10,.19,t));
+   float scroll=.38*smoothstep(0.,40.,f);
    vec2 offset=vec2(-.47,.496)*scroll*(1.-smoothstep(.35,.49,abs(q.y)));
    gl_FragColor=vec4(mix(texture2D(intro,uv+offset).rgb,ink,phase.x),1.);
    return;
@@ -300,7 +336,7 @@ function cpu(canvas, desk, intro) {
       );
     }
     draw(look ? 1 + t * speed : zoom);
-    if (t > 0.92 && (look || !laptop)) {
+    if (t > 0.92 && look) {
       let f = (t - 0.92) / 0.08;
       p.globalAlpha = f * f * (3 - 2 * f);
       draw(look ? 1 / (1 + (1 - t) * speed) : 1.16);
@@ -328,7 +364,7 @@ function cpu(canvas, desk, intro) {
           (0.9 * focus * dots[((y & 255) << 8) + (x & 255)]) / 255;
         const lum =
           Math.max(0, Math.min(1, (l / 255 - 0.072) * 1.18)) ** 0.77 * focus +
-          0.25 * (1 - focus);
+          0.34 * (1 - focus) * smooth(41, 79, t * 694);
         l =
           255 *
           (0.59 * lum +

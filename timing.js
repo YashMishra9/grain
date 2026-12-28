@@ -14,7 +14,7 @@ import {
 
 // MediaRecorder timestamps reflect wall time. Reuse the encoded packets without
 // recompression so the offline render runs at the intended playback speed.
-export async function retime(blob, canvas, render) {
+export async function retime(blob, canvas, total, render) {
   const mp4 = blob.type.includes("mp4");
   const input = new Input({
     source: new BlobSource(blob),
@@ -33,7 +33,7 @@ export async function retime(blob, canvas, render) {
     frames.push(packet);
   if (!frames.length) throw Error();
 
-  if (frames.length < 300 && window.VideoEncoder) {
+  if (frames.length < total && window.VideoEncoder) {
     try {
       const retry = new Output({
         format: mp4 ? new Mp4OutputFormat() : new WebMOutputFormat(),
@@ -45,7 +45,7 @@ export async function retime(blob, canvas, render) {
       });
       retry.addVideoTrack(video, { frameRate: 30 });
       await retry.start();
-      for (let i = 0; i < 300; i++) {
+      for (let i = 0; i < total; i++) {
         render(i);
         await video.add(i / 30, 1 / 30);
       }
@@ -57,10 +57,10 @@ export async function retime(blob, canvas, render) {
     }
   }
   await output.start();
-  const count = Math.min(300, frames.length);
+  const count = Math.min(total, frames.length);
   for (let i = 0; i < count; i++) {
-    const timestamp = Math.round((i * 300) / count) / 30;
-    const duration = Math.round(((i + 1) * 300) / count) / 30 - timestamp;
+    const timestamp = Math.round((i * total) / count) / 30;
+    const duration = Math.round(((i + 1) * total) / count) / 30 - timestamp;
     await source.add(frames[i].clone({ timestamp, duration }), {
       decoderConfig,
     });

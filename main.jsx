@@ -18,7 +18,15 @@ function App() {
     [error, E] = useState(""),
     [drag, D] = useState(false),
     [custom, C] = useState(false);
-  Object.assign(e, { look, speed, laptop, paused });
+  const total = look === 0 ? 694 : 300;
+  const seconds = look === 0 ? "23.13" : "10";
+  Object.assign(e, {
+    duration: (total * 1000) / 30,
+    look,
+    speed,
+    laptop,
+    paused,
+  });
   async function load(file) {
     if (e.recording) return;
     const id = (e.loadId = Symbol()),
@@ -36,7 +44,7 @@ function App() {
         c.getContext("2d").drawImage(img, 0, 0, c.width, c.height);
         e.img = c;
       } else e.img = img;
-      e.time = e.look === 0 ? 1900 : 0;
+      e.time = e.look === 0 ? 4100 : 0;
       P(false);
       R(true);
       C(!!file);
@@ -53,9 +61,9 @@ function App() {
       last = performance.now();
     function tick(now) {
       if (e.img && !e.recording) {
-        if (!e.paused) e.time = (e.time + now - last) % 10000;
-        e.draw(e.img, e.time / 10000, e);
-        bar.current.style.transform = "scaleX(" + e.time / 10000 + ")";
+        if (!e.paused) e.time = (e.time + now - last) % e.duration;
+        e.draw(e.img, e.time / e.duration, e);
+        bar.current.style.transform = "scaleX(" + e.time / e.duration + ")";
       }
       last = now;
       raf = requestAnimationFrame(tick);
@@ -72,7 +80,7 @@ function App() {
       e.draw.resize?.(0.5);
       e.recording = false;
       B(false);
-      e.time = e.look === 0 ? 1900 : 0;
+      e.time = e.look === 0 ? 4100 : 0;
     }
     try {
       E("");
@@ -114,9 +122,9 @@ function App() {
         try {
           blob = await (
             await import("./timing")
-          ).retime(blob, c, (i) => {
-            e.draw(e.img, i / 300, e);
-            bar.current.style.transform = "scaleX(" + i / 300 + ")";
+          ).retime(blob, c, total, (i) => {
+            e.draw(e.img, i / total, e);
+            bar.current.style.transform = "scaleX(" + i / total + ")";
           });
         } catch {
           return E("Could not finalize video. Try Chrome.");
@@ -132,13 +140,13 @@ function App() {
 
       let frame = 0;
       function step() {
-        if (frame === 300) {
+        if (frame === total) {
           rec.stop();
           return;
         }
-        e.draw(e.img, frame / 300, e);
+        e.draw(e.img, frame / total, e);
         if (track.requestFrame) track.requestFrame();
-        bar.current.style.transform = "scaleX(" + ++frame / 300 + ")";
+        bar.current.style.transform = "scaleX(" + ++frame / total + ")";
         timer = setTimeout(step, track.requestFrame ? 34 : 33);
       }
       step();
@@ -200,7 +208,7 @@ function App() {
           <div>
             <b ref={bar} />
           </div>
-          10s
+          {seconds}s
         </footer>
       </section>
       <fieldset disabled={busy}>
@@ -222,7 +230,7 @@ function App() {
             onChange={(ev) => S(ev.target.value / 100)}
             style={{ "--pct": (speed / 0.36) * 100 + "%" }}
           />
-          <output>{(1 + speed * (look === 0 ? 9 : 1)).toFixed(2)}×</output>
+          <output>{(1 + speed * (look === 0 ? 16 : 1)).toFixed(2)}×</output>
         </label>
         <label>
           Laptop frame
@@ -250,7 +258,7 @@ function App() {
       {error ? (
         <p role="alert">{error}</p>
       ) : (
-        <p>1080 × 1920　·　30 fps　·　10 sec</p>
+        <p>1080 × 1920　·　30 fps　·　{seconds} sec</p>
       )}
     </main>
   );
