@@ -1,0 +1,24 @@
+{
+  "name": "grain",
+  "version": "1.0.0",
+  "description": "",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build --base=./"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "type": "module",
+  "dependencies": {
+    "@ffprobe-installer/ffprobe": "^2.1.2",
+    "mediabunny": "^1.66.8",
+    "playwright-core": "^1.66.1",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "vite": "^8.4.6"
+  },
+  "devDependencies": {
+    "prettier": "^3.10.3"
+  }
+}

@@ -1,0 +1,256 @@
+import React, { useRef, useState, useEffect } from "react";
+import { createRoot } from "react-dom/client";
+import { renderer } from "./render";
+import "./style.css";
+
+function App() {
+  const canvas = useRef(),
+    input = useRef(),
+    bar = useRef(),
+    engine = useRef({});
+  const e = engine.current;
+  const [look, L] = useState(0),
+    [speed, S] = useState(0.18),
+    [laptop, F] = useState(true);
+  const [paused, P] = useState(false),
+    [busy, B] = useState(false),
+    [ready, R] = useState(false),
+    [error, E] = useState(""),
+    [drag, D] = useState(false),
+    [custom, C] = useState(false);
+  Object.assign(e, { look, speed, laptop, paused });
+  async function load(file) {
+    if (e.recording) return;
+    const id = (e.loadId = Symbol()),
+      img = new Image();
+    E("");
+    try {
+      img.src = file ? URL.createObjectURL(file) : "./demo.png";
+      await img.decode();
+      if (id !== e.loadId || e.recording) return;
+      if (Math.max(img.width, img.height) > 4096) {
+        const s = 4096 / Math.max(img.width, img.height);
+        const c = document.createElement("canvas");
+        c.width = img.width * s;
+        c.height = img.height * s;
+        c.getContext("2d").drawImage(img, 0, 0, c.width, c.height);
+        e.img = c;
+      } else e.img = img;
+      e.time = 0;
+      P(false);
+      R(true);
+      C(!!file);
+    } catch {
+      E("Choose a readable photo, such as a JPEG or PNG.");
+    } finally {
+      if (file) URL.revokeObjectURL(img.src);
+    }
+  }
+  useEffect(() => {
+    e.draw = renderer(canvas.current);
+    load();
+    let raf,
+      last = performance.now();
+    function tick(now) {
+      if (e.img && !e.recording) {
+        if (!e.paused) e.time = (e.time + now - last) % 10000;
+        e.draw(e.img, e.time / 10000, e);
+        bar.current.style.transform = "scaleX(" + e.time / 10000 + ")";
+      }
+      last = now;
+      raf = requestAnimationFrame(tick);
+    }
+    raf = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(raf);
+  }, []);
+  function record() {
+    const c = canvas.current;
+    let stream, timer, rec;
+    function finish() {
+      clearTimeout(timer);
+      stream?.getTracks().forEach((t) => t.stop());
+      e.recording = false;
+      B(false);
+      e.time = 0;
+    }
+    try {
+      E("");
+      e.recording = true;
+      B(true);
+      const mimeType = [
+        "video/mp4;codecs=avc1.420028",
+        "video/mp4",
+        "video/webm;codecs=vp8",
+        "video/webm",
+      ].find((m) => MediaRecorder.isTypeSupported(m));
+      if (!mimeType) throw Error();
+      stream = c.captureStream(0);
+      const track = stream.getVideoTracks()[0];
+      if (!track.requestFrame) {
+        track.stop();
+        stream = c.captureStream(30);
+      }
+      rec = new MediaRecorder(stream, {
+        mimeType,
+        videoBitsPerSecond: 18000000,
+      });
+      const parts = [];
+      rec.ondataavailable = (ev) => parts.push(ev.data);
+      rec.onerror = () => {
+        parts.length = 0;
+        E("Recording failed. Try another browser.");
+        finish();
+      };
+      rec.onstop = async () => {
+        stream.getTracks().forEach((t) => t.stop());
+        if (!parts.some((p) => p.size)) {
+          finish();
+          return E("No video recorded. Try another browser.");
+        }
+        const link = document.createElement("a");
+        let blob = new Blob(parts, { type: mimeType });
+        try {
+          blob = await (
+            await import("./timing")
+          ).retime(blob, c, (i) => {
+            e.draw(e.img, i / 300, e);
+            bar.current.style.transform = "scaleX(" + i / 300 + ")";
+          });
+        } catch {
+          return E("Could not finalize video. Try Chrome.");
+        } finally {
+          finish();
+        }
+        link.href = URL.createObjectURL(blob);
+        link.download = "Grain." + (mimeType.includes("mp4") ? "mp4" : "webm");
+        link.click();
+        setTimeout(() => URL.revokeObjectURL(link.href), 60000);
+      };
+      rec.start();
+
+      let frame = 0;
+      function step() {
+        if (frame === 300) {
+          rec.stop();
+          return;
+        }
+        e.draw(e.img, frame / 300, e);
+        if (track.requestFrame) track.requestFrame();
+        bar.current.style.transform = "scaleX(" + ++frame / 300 + ")";
+        timer = setTimeout(step, track.requestFrame ? 34 : 33);
+      }
+      step();
+    } catch {
+      finish();
+      E("Video export is unavailable here. Try Chrome or Safari.");
+    }
+  }
+  return (
+    <main
+      onDragOver={(ev) => {
+        ev.preventDefault();
+        D(true);
+      }}
+      onDragLeave={(ev) => {
+        if (!ev.currentTarget.contains(ev.relatedTarget)) D(false);
+      }}
+      onDrop={(ev) => {
+        ev.preventDefault();
+        D(false);
+        load(ev.dataTransfer.files[0]);
+      }}
+    >
+      <header>
+        <h1>
+          <i />
+          Grain
+        </h1>
+        <button disabled={busy} onClick={() => input.current.click()}>
+          <span>＋</span> {custom ? "Replace" : "Add photo"}
+        </button>
+      </header>
+      <input
+        hidden
+        ref={input}
+        type="file"
+        accept="image/*"
+        onChange={(ev) => {
+          if (ev.target.files.length) load(ev.target.files[0]);
+          ev.target.value = "";
+        }}
+      />
+      <section className={drag ? "drag" : ""}>
+        <canvas
+          width="1080"
+          height="1920"
+          ref={canvas}
+          onClick={() => !busy && P(!paused)}
+        />
+        {drag && <strong>Drop photo here</strong>}
+        <footer>
+          <button
+            aria-label={paused ? "Play" : "Pause"}
+            disabled={busy}
+            onClick={() => P(!paused)}
+          >
+            {paused ? "▶" : "❚❚"}
+          </button>
+          <div>
+            <b ref={bar} />
+          </div>
+          10s
+        </footer>
+      </section>
+      <fieldset disabled={busy}>
+        <nav>
+          {["Stipple", "Scanline", "Grain only"].map((s, i) => (
+            <button key={s} aria-pressed={look === i} onClick={() => L(i)}>
+              <i />
+              {s}
+            </button>
+          ))}
+        </nav>
+        <label>
+          Zoom speed
+          <input
+            type="range"
+            min="0"
+            max="36"
+            value={Math.round(speed * 100)}
+            onChange={(ev) => S(ev.target.value / 100)}
+            style={{ "--pct": (speed / 0.36) * 100 + "%" }}
+          />
+          <output>{(1 + speed).toFixed(2)}×</output>
+        </label>
+        <label>
+          Laptop frame
+          <button
+            role="switch"
+            aria-label="Laptop frame"
+            aria-checked={laptop}
+            onClick={() => F(!laptop)}
+          />
+        </label>
+        <button className="export" disabled={!ready} onClick={record}>
+          <svg
+            width="18"
+            height="18"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="2"
+          >
+            <path d="M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5" />
+          </svg>
+          {busy ? "Exporting…" : "Export"}
+        </button>
+      </fieldset>
+      {error ? (
+        <p role="alert">{error}</p>
+      ) : (
+        <p>1080 × 1920　·　30 fps　·　10 sec</p>
+      )}
+    </main>
+  );
+}
+createRoot(document.getElementById("root")).render(<App />);
