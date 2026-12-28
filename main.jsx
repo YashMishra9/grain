@@ -11,8 +11,7 @@ function App() {
     engine = useRef({});
   const e = engine.current;
   const [look, L] = useState(0),
-    [speed, S] = useState(0.18),
-    [laptop, F] = useState(true);
+    [speed, S] = useState(0);
   const [paused, P] = useState(false),
     [busy, B] = useState(false),
     [ready, R] = useState(false),
@@ -38,7 +37,7 @@ function App() {
       setRemoved(true);
       restart();
     } catch {
-      E("Could not isolate the person. Try another photo or enable WebGL.");
+      E("Could not isolate the person. Try a clearer portrait.");
     } finally {
       e.processing = false;
       setWorking(false);
@@ -50,7 +49,7 @@ function App() {
     duration: (total * 1000) / 30,
     look,
     speed,
-    laptop,
+
     paused,
   });
   function restart() {
@@ -284,7 +283,7 @@ function App() {
           ))}
         </nav>
         <label>
-          Zoom speed
+          Zoom
           <input
             type="range"
             min="0"
@@ -295,18 +294,7 @@ function App() {
           />
           <output>{(1 + speed * (look === 0 ? 16 : 1)).toFixed(2)}×</output>
         </label>
-        <label>
-          Laptop frame
-          <button
-            role="switch"
-            aria-label="Laptop frame"
-            aria-checked={laptop}
-            onClick={() => {
-              F(!laptop);
-              restart();
-            }}
-          />
-        </label>
+
         <div className="person">
           <label htmlFor="remove">
             {working ? "Isolating person…" : "Remove background"}

@@ -80,7 +80,7 @@ section {
   position: relative;
   overflow: hidden;
   margin: auto;
-  width: min(100%, max(190px, (100svh - 359px) * 0.5625));
+  width: min(100%, max(190px, (100svh - 316px) * 0.5625));
   border-radius: 13px;
   background: black;
   box-shadow: 0 0 0 1px #ffffff1c;

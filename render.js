@@ -1,7 +1,6 @@
 import { swarm } from "./swarm";
 const W = 1080,
-  H = 1920,
-  angle = 0.22;
+  H = 1920;
 const bayer = new Uint8Array(64);
 for (let i = 0; i < 64; i++) {
   let x = i % 8,
@@ -26,10 +25,6 @@ for (let j = 0; j < 256; j += 8)
       tile[index] = tile[k];
     }
   }
-function smooth(a, b, t) {
-  const f = Math.min(1, Math.max(0, (t - a) / (b - a)));
-  return f * f * (3 - 2 * f);
-}
 // Reference eye separation in a 180px-wide decode, indexed by 30fps frame.
 const spacing = [
   [0, 42],
@@ -63,88 +58,40 @@ function eyeSpacing(frame) {
   }
   return 165;
 }
-function motion(img, t, speed, laptop) {
-  const wide = img.width > img.height;
-  const frame = Math.floor(t * 694 + 1e-5);
+function motion(img, t, speed) {
+  const frame = Math.floor(t * 694 + 0.001);
   const progress = (eyeSpacing(frame) - 42) / 123;
-  const z = (laptop ? (wide ? 1.2 : 1.08) : 1.16) * (1 + speed * 16 * progress);
-  const x = wide ? 0.518 : 0.5,
-    y = wide ? 0.345 : 0.43;
-  const reveal = Number(frame >= 41);
-  const focus = smooth(88, 121, frame);
-  return [z, x + (0.007 * progress) / z, y + 0.065 / z, reveal, focus];
+  const zoom = 1 + speed * 16 * progress;
+  return [zoom, 0.5, 0.5 - (1 - 1 / zoom) * 0.16, Number(frame >= 41)];
 }
-function frame(stipple = false) {
+function code() {
   const c = document.createElement("canvas");
   c.width = W;
   c.height = H;
   const p = c.getContext("2d");
-  p.fillStyle = "#030306";
+  p.fillStyle = "#100f10";
   p.fillRect(0, 0, W, H);
-  p.translate(540, 840);
-  p.rotate(stipple ? 0.49 : angle);
-  p.shadowColor = "#ffcbaa52";
-  p.shadowBlur = 90;
-  p.fillStyle = "#191719";
-  p.fillRect(-1400, -651, 2800, 1310);
-  p.shadowBlur = 0;
-  p.fillStyle = "#494143";
-  p.fillRect(-1400, -651, 2800, 3);
-  p.fillStyle = "#08080a";
-  p.fillRect(-1400, -644, 2800, 1285);
-  p.fillStyle = "#262326";
-  p.fillRect(-1400, 675, 2800, 2);
-  p.transform(1, 0, -0.35, 0.74, 0, 709);
-  p.textAlign = "center";
-  p.font = "24px monospace";
-  [
-    "☀ ◇ ◀ ▶ ▷ + − ◁",
-    "1 2 3 4 5 6 7 8 9 0",
-    "Q W E R T Y U I O P",
-    "A S D F G H J K L ;",
-    "Z X C V B N M , . /",
-  ].forEach((row, j) => {
-    row.split(" ").forEach((key, i) => {
-      let x = (i - 5) * 159 + j * 31,
-        y = j * 150;
-      p.beginPath();
-      p.roundRect(x - 72, y, 145, 137, 15);
-      p.strokeStyle = "#595864";
-      p.lineWidth = 3;
-      p.stroke();
-      p.fillStyle = "#a3a4b2";
-      p.fillText(key, x, y + 72);
-    });
-  });
-
-  if (stipple) {
-    p.setTransform(1, 0, 0, 1, 540, 840);
-    p.rotate(0.49);
-    p.fillStyle = "#211c1c";
-    p.fillRect(-1400, -620, 2800, 1240);
-    p.font = "16px monospace";
-    const lines = [
-      "const pixel = sample(image, uv);",
-      "float grain = noise(position);",
-      "return mix(shadow, light, exposure);",
-      "if (frame < duration) {",
-      "  draw(texture, offset);",
-      "}",
-      "const size = [1080, 1920];",
-      "  vec2 center = uv - 0.5;",
-      "  luminance *= contrast;",
-    ];
-    for (let row = 0; row < 55; row++) {
-      let x = -510 + 35 * (row % 5);
-      for (let word of (lines[row % 9] + " " + lines[(row + 3) % 9]).split(
-        " ",
-      )) {
-        p.fillStyle = ["#eab675", "#cec2bf", "#c7c8b1", "#9dcacb", "#cf887f"][
-          Math.floor(random() * 5)
-        ];
-        p.fillText(word, x, -601 + row * 22);
-        x += (word.length + 1) * 10;
-      }
+  p.translate(540, 960);
+  p.font = "23px monospace";
+  const lines = [
+    "const pixel = sample(image, uv);",
+    "float grain = noise(position);",
+    "return mix(shadow, light, exposure);",
+    "if (frame < duration) {",
+    "  draw(texture, offset);",
+    "}",
+    "const size = [1080, 1920];",
+    "  vec2 center = uv - 0.5;",
+    "  luminance *= contrast;",
+  ];
+  for (let row = 0; row < 70; row++) {
+    let x = -510 + 35 * (row % 5);
+    for (let word of (lines[row % 9] + " " + lines[(row + 3) % 9]).split(" ")) {
+      p.fillStyle = ["#eab675", "#cec2bf", "#c7c8b1", "#9dcacb", "#cf887f"][
+        Math.floor(random() * 5)
+      ];
+      p.fillText(word, x, -935 + row * 32);
+      x += (word.length + 1) * 14;
     }
   }
   p.resetTransform();
@@ -158,33 +105,30 @@ function frame(stipple = false) {
 
 const frag = `
 precision highp float;
-uniform sampler2D photo,desk,pattern;
-uniform float speed,t,seed,look,laptop;
+uniform sampler2D photo,pattern;
+uniform float speed,t,seed,look;
 uniform vec2 size,res;
 uniform sampler2D intro,particles;
 uniform vec3 crop;
-uniform vec2 phase;
+
+vec3 sampleFit(vec2 pos){
+ if(any(lessThan(pos,vec2(0.)))||any(greaterThan(pos,vec2(1.))))return vec3(0.);
+ return texture2D(photo,pos).rgb;
+}
 void main(){
  vec2 uv=vec2(gl_FragCoord.x,res.y-gl_FragCoord.y)/res;
  vec2 px=uv*vec2(1080.,1920.);
  vec2 q=uv-.5;
- if(laptop>.5){
-   vec2 a=px-vec2(540.,840.);
-   float angle=look<.5?.49:.22;
-   q=mat2(cos(angle),-sin(angle),sin(angle),cos(angle))*a/1240.;
-   if(look<.5 && abs(q.y)>.5){gl_FragColor=texture2D(intro,uv);return;}
-   if(abs(q.y)>.5){gl_FragColor=texture2D(desk,uv);return;}
- }
- vec2 ratio=vec2(laptop>.5?1.:.5625,1.)/size;
- vec2 d=q*ratio/max(ratio.x,ratio.y);
+ vec2 ratio=vec2(.5625,1.)/size;
+ vec2 d=q*ratio/min(ratio.x,ratio.y);
  if(look<.5){
    vec2 coord=crop.yz+d/crop.x;
-   vec3 raw=texture2D(photo,coord).rgb;
+   vec3 raw=sampleFit(coord);
 
    float l=dot(raw,vec3(.2126,.7152,.0722));
 
    float grain=texture2D(pattern,(px+floor(vec2(137.,293.)*seed))/256.).r;
-   float vignette=1.-.97*smoothstep(.23,.59,length(q*vec2(1.05,1.)));
+   float vignette=1.-.34*smoothstep(.23,.59,length(q*vec2(1.05,1.)));
    l=pow(clamp((l-.072)*1.18,0.,1.),.77)*vignette;
    float f=floor(t*694.+.001);
    float threshold=texture2D(pattern,(floor(px/2.)+.5)/256.).r;
@@ -192,18 +136,16 @@ void main(){
    if(f>=41. && f<144.)print=texture2D(particles,uv).r;
    print=clamp(print*(.86+grain*.28),0.,1.);
    vec3 ink=print*vec3(1.,.866,.811);
-   float scroll=.38*smoothstep(0.,40.,f);
-   vec2 offset=vec2(-.47,.496)*scroll*(1.-smoothstep(.35,.49,abs(q.y)));
-   offset*=smoothstep(0.,.28,uv.x);
-   gl_FragColor=vec4(mix(texture2D(intro,laptop>.5?uv+offset:vec2(.5,.43)+q*.46+offset*.3).rgb,ink,phase.x),1.);
+   if(f<41.)ink=texture2D(intro,vec2(uv.x,fract(uv.y+f*.009))).rgb;
+   gl_FragColor=vec4(ink,1.);
    return;
  }
- vec3 col=texture2D(photo,.5+d/(1.+t*speed)).rgb;
- if(t>.92) col=mix(col,texture2D(photo,.5+d*(1.+(1.-t)*speed)).rgb,smoothstep(.92,1.,t));
+ vec3 col=sampleFit(.5+d/(1.+t*speed));
+ if(t>.92) col=mix(col,sampleFit(.5+d*(1.+(1.-t)*speed)),smoothstep(.92,1.,t));
  float l=dot(col,vec3(.2126,.7152,.0722));
  if(look<1.5) l*=.83+.17*cos(px.y*1.0472);
  float n=fract(52.982*fract(dot(floor(px),vec2(.06711056,.00583715))+seed));
- l=clamp(l+(n-.5)*.23,0.,1.)*(1.-.84*smoothstep(.17,.72,length(q)));
+ l=clamp(l+(n-.5)*.23*step(.001,l),0.,1.)*(1.-.84*smoothstep(.17,.72,length(q)));
  gl_FragColor=vec4(l*vec3(1.,.881,.808),1.);
 }`;
 export function renderer(canvas) {
@@ -212,10 +154,9 @@ export function renderer(canvas) {
     antialias: false,
     preserveDrawingBuffer: true,
   });
-  const desk = frame(),
-    intro = frame(true);
+  const intro = code();
   if (!gl) {
-    const draw = cpu(canvas, desk, intro);
+    const draw = cpu(canvas, intro);
     const resize = (scale) => {
       canvas.width = W * scale;
       canvas.height = H * scale;
@@ -251,15 +192,15 @@ export function renderer(canvas) {
   gl.vertexAttribPointer(a, 2, gl.FLOAT, false, 0, 0);
   const loc = (name) => gl.getUniformLocation(program, name);
   const T = gl.TEXTURE_2D;
-  ["photo", "desk", "pattern", "intro", "particles"].forEach((name, i) => {
+  ["photo", "intro", "pattern", "particles"].forEach((name, i) => {
     gl.activeTexture(gl.TEXTURE0 + i);
     gl.bindTexture(T, gl.createTexture());
     gl.uniform1i(loc(name), i);
     for (const k of [gl.TEXTURE_MAG_FILTER, gl.TEXTURE_MIN_FILTER])
-      gl.texParameteri(T, k, i === 2 || i === 4 ? gl.NEAREST : gl.LINEAR);
+      gl.texParameteri(T, k, i === 2 || i === 3 ? gl.NEAREST : gl.LINEAR);
     for (const k of [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T])
       gl.texParameteri(T, k, i === 2 ? gl.REPEAT : gl.CLAMP_TO_EDGE);
-    if (i === 4)
+    if (i === 3)
       gl.texImage2D(
         T,
         0,
@@ -271,15 +212,7 @@ export function renderer(canvas) {
         gl.UNSIGNED_BYTE,
         null,
       );
-    if (i === 1 || i === 3)
-      gl.texImage2D(
-        T,
-        0,
-        gl.RGBA,
-        gl.RGBA,
-        gl.UNSIGNED_BYTE,
-        i === 3 ? intro : desk,
-      );
+    if (i === 1) gl.texImage2D(T, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, intro);
     if (i === 2)
       gl.texImage2D(
         T,
@@ -294,23 +227,22 @@ export function renderer(canvas) {
       );
   });
   gl.activeTexture(gl.TEXTURE0);
-  const crop = loc("crop"),
-    phase = loc("phase");
-  const u = ["speed", "t", "seed", "look", "laptop"].map(loc),
+  const crop = loc("crop");
+  const u = ["speed", "t", "seed", "look"].map(loc),
     size = loc("size"),
     res = loc("res");
   const fly = swarm(dots);
   let last;
-  return (img, t, { speed, look, laptop }) => {
+  return (img, t, { speed, look }) => {
     if (last !== img) {
       gl.texImage2D(T, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, img);
       gl.uniform2f(size, img.width, img.height);
       last = img;
     }
-    const [z, x, y, reveal, focus] = motion(img, t, speed, laptop);
+    const [z, x, y] = motion(img, t, speed);
     const frame = Math.floor(t * 694 + 0.001);
     if (!look && frame >= 41 && frame < 144) {
-      gl.activeTexture(gl.TEXTURE4);
+      gl.activeTexture(gl.TEXTURE3);
       gl.texSubImage2D(
         T,
         0,
@@ -320,47 +252,41 @@ export function renderer(canvas) {
         960,
         gl.LUMINANCE,
         gl.UNSIGNED_BYTE,
-        fly(img, laptop, [z, x, y], frame),
+        fly(img, [z, x, y], frame),
       );
       gl.activeTexture(gl.TEXTURE0);
     }
     gl.uniform3f(crop, z, x, y);
-    gl.uniform2f(phase, reveal, focus);
+
     gl.viewport(0, 0, canvas.width, canvas.height);
     gl.uniform2f(res, canvas.width, canvas.height);
-    [speed, t, Math.random(), look, +laptop].forEach((v, i) =>
-      gl.uniform1f(u[i], v),
-    );
+    [speed, t, Math.random(), look].forEach((v, i) => gl.uniform1f(u[i], v));
     gl.drawArrays(gl.TRIANGLES, 0, 3);
   };
 }
-function cpu(canvas, desk, intro) {
+function cpu(canvas, intro) {
   const fly = swarm(dots);
   const p = canvas.getContext("2d", { willReadFrequently: true });
-  return (img, t, { speed, look, laptop }) => {
+  return (img, t, { speed, look }) => {
     const w = canvas.width,
       h = canvas.height,
       r = w / W;
-    const [zoom, cx, cy, reveal, focus] = motion(img, t, speed, laptop);
-    const theta = look ? angle : 0.49;
+    const [zoom, cx, cy, reveal] = motion(img, t, speed);
     p.save();
     p.scale(r, r);
+    p.fillStyle = "black";
+    p.fillRect(0, 0, W, H);
     if (!look && !reveal) {
-      if (laptop) p.drawImage(intro, 0, 0);
-      else p.drawImage(intro, 292, 384, 496, 884, 0, 0, W, H);
+      const shift = Math.floor(t * 694) * 0.009 * H;
+      p.drawImage(intro, 0, -shift);
+      p.drawImage(intro, 0, H - shift);
       p.restore();
       return;
     }
-    if (laptop) p.drawImage(look ? desk : intro, 0, 0);
-    p.translate(540, laptop ? 840 : 960);
-    if (laptop) p.rotate(theta);
-    const height = laptop ? 1240 : H;
-    p.beginPath();
-    p.rect(-W * 2, -height / 2, W * 4, height);
-    p.clip();
+    p.translate(W / 2, H / 2);
+    const height = H;
     function draw(z) {
-      let s =
-        z * Math.max((laptop ? height : W) / img.width, height / img.height);
+      const s = z * Math.min(W / img.width, H / img.height);
       p.drawImage(
         img,
         -img.width * s * (look ? 0.5 : cx),
@@ -378,21 +304,19 @@ function cpu(canvas, desk, intro) {
     }
     let g = p.createRadialGradient(0, 0, 190, 0, 0, height * 0.72);
     g.addColorStop(0, "#0000");
-    g.addColorStop(1, "#000d");
+    g.addColorStop(1, look ? "#000d" : "#0005");
     p.fillStyle = g;
     p.fillRect(-H, -H, H * 2, H * 2);
     p.restore();
     const data = p.getImageData(0, 0, w, h),
       d = data.data;
     const frame = Math.floor(t * 694 + 0.001),
-      field =
-        !look && frame < 144 ? fly(img, laptop, [zoom, cx, cy], frame) : null;
-    const cs = Math.cos(theta),
-      sn = Math.sin(theta);
+      field = !look && frame < 144 ? fly(img, [zoom, cx, cy], frame) : null;
+
     for (let i = 0; i < d.length; i += 4) {
       let x = (((i / 4) % w) + 0.5) / r,
         y = (Math.floor(i / 4 / w) + 0.5) / r;
-      if (laptop && Math.abs((y - 840) * cs - (x - 540) * sn) > 620) continue;
+
       let l = d[i] * 0.2126 + d[i + 1] * 0.7152 + d[i + 2] * 0.0722;
       if (!look) {
         const threshold = dots[((y >> 1) & 255) * 256 + ((x >> 1) & 255)] / 255;
@@ -404,7 +328,7 @@ function cpu(canvas, desk, intro) {
           (0.86 + 0.28 * Math.random());
       }
       if (look === 1) l *= 0.83 + 0.17 * Math.cos(y * 1.0472);
-      if (look) l += (Math.random() - 0.5) * 59;
+      if (look && l) l += (Math.random() - 0.5) * 59;
       d[i] = l;
       d[i + 1] = l * 0.881;
       d[i + 2] = l * 0.808;

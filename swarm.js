@@ -7,19 +7,15 @@ export function swarm(pattern) {
   const stride = 8;
   const points = new Float32Array(pixels.length * stride);
   let last,
-    framed,
     end = 0,
     previous = -1;
-  function seed(img, laptop, [zoom, cx, cy]) {
+  function seed(img, [zoom, cx, cy]) {
     const c = document.createElement("canvas");
     c.width = width;
     c.height = height;
     const p = c.getContext("2d");
-    const side = laptop ? 620 : height;
-    const scale =
-      zoom * Math.max((laptop ? side : width) / img.width, side / img.height);
-    p.translate(270, laptop ? 420 : 480);
-    if (laptop) p.rotate(0.49);
+    const scale = zoom * Math.min(width / img.width, height / img.height);
+    p.translate(width / 2, height / 2);
     p.drawImage(
       img,
       -cx * img.width * scale,
@@ -34,11 +30,8 @@ export function swarm(pattern) {
     end = 0;
     for (let y = 0; y < height; y++)
       for (let x = 0; x < width; x++) {
-        const dx = x - 270,
-          dy = y - (laptop ? 420 : 480);
-        const qx = laptop ? (0.88233 * dx + 0.47063 * dy) / 620 : dx / width;
-        const qy = laptop ? (0.88233 * dy - 0.47063 * dx) / 620 : dy / height;
-        if (Math.abs(qy) > 0.5) continue;
+        const qx = x / width - 0.5,
+          qy = y / height - 0.5;
         const i = (y * width + x) * 4;
         const l =
           (0.2126 * data[i] + 0.7152 * data[i + 1] + 0.0722 * data[i + 2]) /
@@ -49,7 +42,7 @@ export function swarm(pattern) {
         );
         const tone =
           Math.min(1, Math.max(0, (l - 0.072) * 1.18)) ** 0.77 *
-          (1 - 0.97 * v * v * (3 - 2 * v));
+          (1 - 0.34 * v * v * (3 - 2 * v));
         const threshold = pattern[(y & 255) * 256 + (x & 255)] / 255;
         const power = Math.round(
           255 * (0.24 * tone + 0.76 * (tone > threshold ? 1 : 0)),
@@ -65,11 +58,11 @@ export function swarm(pattern) {
         points[end++] = 108 - qx * 39 + rand() * 14;
       }
     last = img;
-    framed = laptop;
+
     previous = -1;
   }
-  return (img, laptop, crop, frame) => {
-    if (img !== last || laptop !== framed) seed(img, laptop, crop);
+  return (img, crop, frame) => {
+    if (img !== last) seed(img, crop);
     if (frame === previous) return pixels;
     previous = frame;
     pixels.fill(0);
