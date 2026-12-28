@@ -93,7 +93,16 @@ export function renderer(canvas) {
     preserveDrawingBuffer: true,
   });
   const desk = frame();
-  if (!gl) return cpu(canvas, desk);
+  if (!gl) {
+    const draw = cpu(canvas, desk);
+    const resize = (scale) => {
+      canvas.width = W * scale;
+      canvas.height = H * scale;
+    };
+    resize(0.5);
+    draw.resize = resize;
+    return draw;
+  }
   const program = gl.createProgram();
   function shader(type, source) {
     const s = gl.createShader(type);
@@ -226,3 +235,4 @@ function cpu(canvas, desk) {
     p.putImageData(data, 0, 0);
   };
 }
+

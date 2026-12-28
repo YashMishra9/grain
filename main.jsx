@@ -69,12 +69,14 @@ function App() {
     function finish() {
       clearTimeout(timer);
       stream?.getTracks().forEach((t) => t.stop());
+      e.draw.resize?.(0.5);
       e.recording = false;
       B(false);
       e.time = 0;
     }
     try {
       E("");
+      e.draw.resize?.(1);
       e.recording = true;
       B(true);
       const mimeType = [
@@ -254,3 +256,4 @@ function App() {
   );
 }
 createRoot(document.getElementById("root")).render(<App />);
+
