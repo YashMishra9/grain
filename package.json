@@ -12,6 +12,7 @@
   "type": "module",
   "dependencies": {
     "@ffprobe-installer/ffprobe": "^2.1.2",
+    "@mediapipe/face_detection": "^0.4.1646425229",
     "@mediapipe/selfie_segmentation": "^0.1.1675465747",
     "mediabunny": "^1.66.8",
     "onnxruntime-web": "^1.31.1",

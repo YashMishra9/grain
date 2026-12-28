@@ -1,3 +1,4 @@
+import { target } from "./eyes";
 import { swarm } from "./swarm";
 const W = 1080,
   H = 1920;
@@ -60,9 +61,26 @@ function eyeSpacing(frame) {
 }
 function motion(img, t, speed) {
   const frame = Math.floor(t * 694 + 0.001);
+  const eye = target(img);
+  // Begin with the complete photo. Catch up to reference framing after assembly.
+  const lead = Math.min(1, Math.max(0, (frame - 144) / 116));
+  const ease = lead * lead * (3 - 2 * lead);
   const progress = (eyeSpacing(frame) - 42) / 123;
-  const zoom = 1 + speed * 16 * progress;
-  return [zoom, 0.5, 0.5 - (1 - 1 / zoom) * 0.16, Number(frame >= 41)];
+  const end = Math.max(1.55, Math.min(10, 0.81 / eye.span));
+  const start = Math.min(end, Math.max(1, 0.22 / eye.span));
+  const zoom =
+    1 +
+    (speed / 0.18) *
+      ((start - 1) * ease +
+        (end - start) * progress +
+        0.045 * ease * (1 - progress));
+  const aim = Math.min(1, (1 - 1 / zoom) / (1 - 1 / end));
+  return [
+    zoom,
+    0.5 + (eye.x - 0.5) * aim,
+    0.5 + (eye.y - 0.5) * aim,
+    Number(frame >= 41),
+  ];
 }
 function code() {
   const c = document.createElement("canvas");
@@ -132,7 +150,13 @@ void main(){
    l=pow(clamp((l-.072)*1.18,0.,1.),.77)*vignette;
    float f=floor(t*694.+.001);
    float threshold=texture2D(pattern,(floor(px/2.)+.5)/256.).r;
-   float print=.24*l+.76*step(threshold,l);
+   // Blend fixed finer grain layers as the framing tightens. No moving UV grid.
+   float dense=smoothstep(144.,672.,f);
+   vec2 fineCell=floor(mat2(.8,-.6,.6,.8)*px/1.52);
+   float fine=texture2D(pattern,(fineCell+.5)/256.).r;
+   float micro=texture2D(pattern,px.yx/256.).r;
+   float stipple=mix(step(threshold,l),.74*step(fine,l)+.26*step(micro,l),.70*dense);
+   float print=.24*l+.76*stipple;
    if(f>=41. && f<144.)print=texture2D(particles,uv).r;
    print=clamp(print*(.86+grain*.28),0.,1.);
    vec3 ink=print*vec3(1.,.866,.811);
@@ -320,11 +344,23 @@ function cpu(canvas, intro) {
       let l = d[i] * 0.2126 + d[i + 1] * 0.7152 + d[i + 2] * 0.0722;
       if (!look) {
         const threshold = dots[((y >> 1) & 255) * 256 + ((x >> 1) & 255)] / 255;
+        const f = Math.min(1, Math.max(0, (frame - 144) / 528));
+        const dense = 0.7 * f * f * (3 - 2 * f);
+        const fine =
+          dots[
+            (Math.floor((0.8 * y - 0.6 * x) / 1.52) & 255) * 256 +
+              (Math.floor((0.8 * x + 0.6 * y) / 1.52) & 255)
+          ] / 255;
+        const micro = dots[(x & 255) * 256 + (y & 255)] / 255;
         const lum = Math.min(1, Math.max(0, (l / 255 - 0.072) * 1.18)) ** 0.77;
         l =
           (field
             ? field[(y >> 1) * 540 + (x >> 1)]
-            : 255 * (0.24 * lum + 0.76 * (lum > threshold ? 1 : 0))) *
+            : 255 *
+              (0.24 * lum +
+                0.76 *
+                  ((1 - dense) * (lum > threshold) +
+                    dense * (0.74 * (lum > fine) + 0.26 * (lum > micro))))) *
           (0.86 + 0.28 * Math.random());
       }
       if (look === 1) l *= 0.83 + 0.17 * Math.cos(y * 1.0472);

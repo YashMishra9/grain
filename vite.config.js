@@ -6,3 +6,8 @@ for (const file of readdirSync(source)) {
     copyFileSync(source + "/" + file, "public/person/" + file);
 }
 export default {};
+const face = "node_modules/@mediapipe/face_detection";
+mkdirSync("public/face", { recursive: true });
+for (const file of readdirSync(face))
+  if (file.startsWith("face_detection"))
+    copyFileSync(face + "/" + file, "public/face/" + file);

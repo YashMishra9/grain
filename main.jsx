@@ -1,3 +1,4 @@
+import { locate } from "./eyes";
 import { isolate, savePNG } from "./person";
 import React, { useRef, useState, useEffect } from "react";
 import { createRoot } from "react-dom/client";
@@ -11,7 +12,7 @@ function App() {
     engine = useRef({});
   const e = engine.current;
   const [look, L] = useState(0),
-    [speed, S] = useState(0);
+    [speed, S] = useState(0.18);
   const [paused, P] = useState(false),
     [busy, B] = useState(false),
     [ready, R] = useState(false),
@@ -53,6 +54,7 @@ function App() {
     paused,
   });
   function restart() {
+    if (e.img) locate(e.img);
     e.time = 0;
     e.reset = true;
     P(false);
@@ -292,7 +294,13 @@ function App() {
             onChange={(ev) => S(ev.target.value / 100)}
             style={{ "--pct": (speed / 0.36) * 100 + "%" }}
           />
-          <output>{(1 + speed * (look === 0 ? 16 : 1)).toFixed(2)}×</output>
+          <output>
+            {look === 0
+              ? speed === 0.18
+                ? "Auto"
+                : Math.round((speed / 0.18) * 100) + "%"
+              : (1 + speed).toFixed(2) + "×"}
+          </output>
         </label>
 
         <div className="person">

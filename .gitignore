@@ -4,3 +4,4 @@ check.cjs
 *.mp4
 *.webm
 public/person/
+public/face/

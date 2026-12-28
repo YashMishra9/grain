@@ -188,3 +188,4 @@ MediaPipe Selfie Segmentation (Google), @mediapipe/selfie_segmentation 0.1.16754
       identification within third-party archives.
 
 
+Also includes MediaPipe Face Detection (Google), @mediapipe/face_detection under Apache License 2.0.
