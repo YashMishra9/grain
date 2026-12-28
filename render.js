@@ -69,8 +69,8 @@ function motion(img, t, speed, laptop) {
   const z = (laptop ? (wide ? 1.2 : 1.08) : 1.16) * (1 + speed * 16 * progress);
   const x = wide ? 0.518 : 0.5,
     y = wide ? 0.345 : 0.43;
-  const reveal = laptop ? Number(frame >= 41) : 1;
-  const focus = laptop ? smooth(88, 121, frame) : 1;
+  const reveal = Number(frame >= 41);
+  const focus = smooth(88, 121, frame);
   return [z, x + (0.007 * progress) / z, y + 0.065 / z, reveal, focus];
 }
 function frame(stipple = false) {
@@ -134,7 +134,7 @@ function frame(stipple = false) {
       "  luminance *= contrast;",
     ];
     for (let row = 0; row < 55; row++) {
-      let x = -760 + 35 * (row % 5);
+      let x = -510 + 35 * (row % 5);
       for (let word of (lines[row % 9] + " " + lines[(row + 3) % 9]).split(
         " ",
       )) {
@@ -186,18 +186,34 @@ void main(){
    float vignette=1.-.97*smoothstep(.23,.59,length(q*vec2(1.05,1.)));
    l=pow(clamp((l-.072)*1.18,0.,1.),.77)*vignette;
    float f=floor(t*694.+.001);
-   float edge=f+q.x*63.+(grain-.5)*13.;
-   float clear=laptop>.5?smoothstep(89.,119.,edge):1.;
-   float light=smoothstep(41.,79.,f-q.x*36.);
-   float haze=light*mix(vignette*.50,l,.63*smoothstep(65.,100.,f));
-   l=mix(haze,l,clear);
-   float threshold=mix(grain,dotValue,.90*clear);
-   float print=mix(l,smoothstep(threshold-.065,threshold+.065,l),.41);
-   print=clamp(print+(grain-.5)*.25,0.,1.)*smoothstep(.0,.085,l);
+   // A moving cloud crosses the screen, then settles from right to left.
+   vec2 drift=vec2(f*5.,-f*1.7);
+   vec2 cell=floor(mat2(.88,-.47,.47,.88)*(px-drift)/vec2(2.65,1.9));
+   float dust=texture2D(pattern,(cell+.5)/256.).r;
+   float scatter=texture2D(pattern,(cell.yx+vec2(29.,71.5))/256.).r;
+   float edge=f+q.x*48.+(dust-.5)*15.;
+   float clear=smoothstep(87.,116.,edge);
+   float light=smoothstep(42.,78.,f-q.x*38.);
+   if(f<138.){
+     vec2 delta=vec2(dust-.5,scatter-.5)*vec2(.58,.29)*(1.-clear);
+     float loose=dot(texture2D(photo,coord+delta).rgb,vec3(.2126,.7152,.0722));
+     vec2 cloud=q+vec2(.21*(1.-smoothstep(50.,96.,f)),.025)+delta*.31;
+     float density=(1.-smoothstep(.15,.52,length(cloud)))*light;
+     float sparks=density*(.22+.64*loose);
+     float speck=step(.99-sparks,.75*scatter+.25*grain);
+     float mist=mix(sparks,speck,.8);
+     l=mix(mist,l,clear);
+   }
+   vec2 fixedCell=floor(mat2(.8,-.6,.6,.8)*px/1.85);
+   float fine=texture2D(pattern,(fixedCell+.5)/256.).r;
+   float threshold=mix(grain,mix(dotValue,fine,.78),.93*clear);
+   float print=mix(l,smoothstep(threshold-.044,threshold+.044,l),.56);
+   print=clamp(print+(grain-.5)*.28,0.,1.)*smoothstep(.0,.08,l);
    vec3 ink=print*vec3(1.,.866,.811);
    float scroll=.38*smoothstep(0.,40.,f);
    vec2 offset=vec2(-.47,.496)*scroll*(1.-smoothstep(.35,.49,abs(q.y)));
-   gl_FragColor=vec4(mix(texture2D(intro,uv+offset).rgb,ink,phase.x),1.);
+   offset*=smoothstep(0.,.28,uv.x);
+   gl_FragColor=vec4(mix(texture2D(intro,laptop>.5?uv+offset:vec2(.5,.43)+q*.46+offset*.3).rgb,ink,phase.x),1.);
    return;
  }
  vec3 col=texture2D(photo,.5+d/(1.+t*speed)).rgb;
@@ -317,6 +333,12 @@ function cpu(canvas, desk, intro) {
     const theta = look ? angle : 0.49;
     p.save();
     p.scale(r, r);
+    if (!look && !reveal) {
+      if (laptop) p.drawImage(intro, 0, 0);
+      else p.drawImage(intro, 292, 384, 496, 884, 0, 0, W, H);
+      p.restore();
+      return;
+    }
     if (laptop) p.drawImage(look ? desk : intro, 0, 0);
     p.translate(540, laptop ? 840 : 960);
     if (laptop) p.rotate(theta);
@@ -358,19 +380,38 @@ function cpu(canvas, desk, intro) {
       if (laptop && Math.abs((y - 840) * cs - (x - 540) * sn) > 620) continue;
       let l = d[i] * 0.2126 + d[i + 1] * 0.7152 + d[i + 2] * 0.0722;
       if (!look) {
+        const f = t * 694,
+          qx = (x - 540) / 1240,
+          qy = (y - 840) / 1240;
         const noise = Math.random();
+        const u = Math.floor((x - f * 5) / 2.65),
+          v = Math.floor((y + f * 1.7) / 1.9);
+        const dust = dots[((v & 255) << 8) + (u & 255)] / 255;
+        const settled = smooth(87, 116, f + qx * 48 + (dust - 0.5) * 15);
+        const stable =
+          dots[
+            ((Math.floor(y / 1.85) & 255) << 8) + (Math.floor(x / 1.85) & 255)
+          ] / 255;
         const threshold =
-          noise * (1 - 0.9 * focus) +
-          (0.9 * focus * dots[((y & 255) << 8) + (x & 255)]) / 255;
-        const lum =
-          Math.max(0, Math.min(1, (l / 255 - 0.072) * 1.18)) ** 0.77 * focus +
-          0.34 * (1 - focus) * smooth(41, 79, t * 694);
+          noise * (1 - 0.93 * settled) + stable * 0.93 * settled;
+        let lum = Math.max(0, Math.min(1, (l / 255 - 0.072) * 1.18)) ** 0.77;
+        if (settled < 1) {
+          const density =
+            (1 - smooth(0.15, 0.52, Math.sqrt(qx * qx + qy * qy))) *
+            smooth(42, 78, f - qx * 38);
+          const sparks = density * (0.28 + 0.58 * lum);
+          lum =
+            lum * settled +
+            (1 - settled) *
+              (0.2 * sparks +
+                (0.75 * dust + 0.25 * noise > 0.99 - sparks ? 0.8 : 0));
+        }
         l =
           255 *
-          (0.59 * lum +
-            0.41 * smooth(threshold - 0.065, threshold + 0.065, lum) +
-            (noise - 0.5) * 0.25) *
-          smooth(0, 0.085, lum);
+          (0.44 * lum +
+            0.56 * smooth(threshold - 0.044, threshold + 0.044, lum) +
+            (noise - 0.5) * 0.28) *
+          smooth(0, 0.08, lum);
       }
       if (look === 1) l *= 0.83 + 0.17 * Math.cos(y * 1.0472);
       if (look) l += (Math.random() - 0.5) * 59;
@@ -379,10 +420,6 @@ function cpu(canvas, desk, intro) {
       d[i + 2] = l * 0.808;
     }
     p.putImageData(data, 0, 0);
-    if (!look && laptop && reveal < 1) {
-      p.globalAlpha = 1 - reveal;
-      p.drawImage(intro, 0, 0, w, h);
-      p.globalAlpha = 1;
-    }
   };
 }
+

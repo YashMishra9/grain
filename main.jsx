@@ -27,6 +27,11 @@ function App() {
     laptop,
     paused,
   });
+  function restart() {
+    e.time = 0;
+    e.reset = true;
+    P(false);
+  }
   async function load(file) {
     if (e.recording) return;
     const id = (e.loadId = Symbol()),
@@ -44,7 +49,7 @@ function App() {
         c.getContext("2d").drawImage(img, 0, 0, c.width, c.height);
         e.img = c;
       } else e.img = img;
-      e.time = e.look === 0 ? 4100 : 0;
+      restart();
       P(false);
       R(true);
       C(!!file);
@@ -61,7 +66,9 @@ function App() {
       last = performance.now();
     function tick(now) {
       if (e.img && !e.recording) {
-        if (!e.paused) e.time = (e.time + now - last) % e.duration;
+        if (!e.paused && !e.reset)
+          e.time = (e.time + Math.min(100, now - last)) % e.duration;
+        e.reset = false;
         e.draw(e.img, e.time / e.duration, e);
         bar.current.style.transform = "scaleX(" + e.time / e.duration + ")";
       }
@@ -80,7 +87,7 @@ function App() {
       e.draw.resize?.(0.5);
       e.recording = false;
       B(false);
-      e.time = e.look === 0 ? 4100 : 0;
+      restart();
     }
     try {
       E("");
@@ -205,6 +212,23 @@ function App() {
           >
             {paused ? "▶" : "❚❚"}
           </button>
+          <button
+            aria-label="Replay from start"
+            title="Replay from start"
+            disabled={busy}
+            onClick={restart}
+          >
+            <svg
+              width="17"
+              height="17"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2"
+            >
+              <path d="M3 4v6h6M3 10a9 9 0 1 1 1 7" />
+            </svg>
+          </button>
           <div>
             <b ref={bar} />
           </div>
@@ -214,7 +238,14 @@ function App() {
       <fieldset disabled={busy}>
         <nav>
           {["Stipple", "Scanline", "Grain only"].map((s, i) => (
-            <button key={s} aria-pressed={look === i} onClick={() => L(i)}>
+            <button
+              key={s}
+              aria-pressed={look === i}
+              onClick={() => {
+                L(i);
+                restart();
+              }}
+            >
               <i />
               {s}
             </button>
@@ -238,7 +269,10 @@ function App() {
             role="switch"
             aria-label="Laptop frame"
             aria-checked={laptop}
-            onClick={() => F(!laptop)}
+            onClick={() => {
+              F(!laptop);
+              restart();
+            }}
           />
         </label>
         <button className="export" disabled={!ready} onClick={record}>
