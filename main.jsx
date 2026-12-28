@@ -36,7 +36,7 @@ function App() {
         c.getContext("2d").drawImage(img, 0, 0, c.width, c.height);
         e.img = c;
       } else e.img = img;
-      e.time = 0;
+      e.time = e.look === 0 ? 1900 : 0;
       P(false);
       R(true);
       C(!!file);
@@ -72,7 +72,7 @@ function App() {
       e.draw.resize?.(0.5);
       e.recording = false;
       B(false);
-      e.time = 0;
+      e.time = e.look === 0 ? 1900 : 0;
     }
     try {
       E("");
@@ -222,7 +222,7 @@ function App() {
             onChange={(ev) => S(ev.target.value / 100)}
             style={{ "--pct": (speed / 0.36) * 100 + "%" }}
           />
-          <output>{(1 + speed).toFixed(2)}×</output>
+          <output>{(1 + speed * (look === 0 ? 9 : 1)).toFixed(2)}×</output>
         </label>
         <label>
           Laptop frame
@@ -256,4 +256,3 @@ function App() {
   );
 }
 createRoot(document.getElementById("root")).render(<App />);
-

@@ -9,7 +9,40 @@ for (let i = 0; i < 64; i++) {
     bayer[i] = 4 * bayer[i] + 2 * ((x ^ y) & 1) + (y & 1);
 }
 
-function frame() {
+// Shuffle each Bayer tile independently, keeping all 64 thresholds.
+const dots = new Uint8Array(256 * 256);
+let state = 7241;
+function random() {
+  state = (Math.imul(state, 1664525) + 1013904223) >>> 0;
+  return state / 4294967296;
+}
+for (let j = 0; j < 256; j += 8)
+  for (let i = 0; i < 256; i += 8) {
+    const tile = bayer.slice();
+    for (let k = 63; k >= 0; k--) {
+      const index = Math.floor(random() * (k + 1));
+      dots[(j + (k >> 3)) * 256 + i + (k & 7)] = tile[index] * 4 + 2;
+      tile[index] = tile[k];
+    }
+  }
+function smooth(a, b, t) {
+  const f = Math.min(1, Math.max(0, (t - a) / (b - a)));
+  return f * f * (3 - 2 * f);
+}
+function motion(img, t, speed, laptop) {
+  const wide = img.width > img.height;
+  const progress = Math.max(0, (t - 0.165) / 0.835);
+  const z =
+    (laptop ? (wide ? 1.48 : 1.08) : 1.16) * (1 + speed * 9 * progress ** 1.6);
+  const x = wide ? 0.522 : 0.5,
+    y = wide ? 0.354 : 0.43;
+  const reveal = laptop ? smooth(0.065, 0.1, t) * (1 - smooth(0.956, 1, t)) : 1;
+  const focus = laptop
+    ? smooth(0.092, 0.183, t) * (1 - smooth(0.93, 0.987, t))
+    : 1;
+  return [z, x, y + 0.068 / z, reveal, focus];
+}
+function frame(stipple = false) {
   const c = document.createElement("canvas");
   c.width = W;
   c.height = H;
@@ -17,7 +50,7 @@ function frame() {
   p.fillStyle = "#030306";
   p.fillRect(0, 0, W, H);
   p.translate(540, 840);
-  p.rotate(angle);
+  p.rotate(stipple ? 0.49 : angle);
   p.shadowColor = "#ffcbaa52";
   p.shadowBlur = 90;
   p.fillStyle = "#191719";
@@ -51,6 +84,37 @@ function frame() {
       p.fillText(key, x, y + 72);
     });
   });
+
+  if (stipple) {
+    p.setTransform(1, 0, 0, 1, 540, 840);
+    p.rotate(0.49);
+    p.fillStyle = "#211c1c";
+    p.fillRect(-1400, -620, 2800, 1240);
+    p.font = "16px monospace";
+    const lines = [
+      "const pixel = sample(image, uv);",
+      "float grain = noise(position);",
+      "return mix(shadow, light, exposure);",
+      "if (frame < duration) {",
+      "  draw(texture, offset);",
+      "}",
+      "const size = [1080, 1920];",
+      "  vec2 center = uv - 0.5;",
+      "  luminance *= contrast;",
+    ];
+    for (let row = 0; row < 55; row++) {
+      let x = -760 + 35 * (row % 5);
+      for (let word of (lines[row % 9] + " " + lines[(row + 3) % 9]).split(
+        " ",
+      )) {
+        p.fillStyle = ["#eab675", "#cec2bf", "#c7c8b1", "#9dcacb", "#cf887f"][
+          Math.floor(random() * 5)
+        ];
+        p.fillText(word, x, -601 + row * 22);
+        x += (word.length + 1) * 10;
+      }
+    }
+  }
   p.resetTransform();
   const fade = p.createLinearGradient(0, 1430, 0, H);
   fade.addColorStop(0, "#0000");
@@ -65,23 +129,45 @@ precision highp float;
 uniform sampler2D photo,desk,pattern;
 uniform float speed,t,seed,look,laptop;
 uniform vec2 size,res;
+uniform sampler2D intro;
+uniform vec3 crop;
+uniform vec2 phase;
 void main(){
  vec2 uv=vec2(gl_FragCoord.x,res.y-gl_FragCoord.y)/res;
  vec2 px=uv*vec2(1080.,1920.);
  vec2 q=uv-.5;
  if(laptop>.5){
    vec2 a=px-vec2(540.,840.);
-   q=mat2(cos(.22),-sin(.22),sin(.22),cos(.22))*a/1240.;
+   float angle=look<.5?.49:.22;
+   q=mat2(cos(angle),-sin(angle),sin(angle),cos(angle))*a/1240.;
+   if(look<.5 && abs(q.y)>.5){gl_FragColor=texture2D(intro,uv);return;}
    if(abs(q.y)>.5){gl_FragColor=texture2D(desk,uv);return;}
  }
  vec2 ratio=vec2(laptop>.5?1.:.5625,1.)/size;
  vec2 d=q*ratio/max(ratio.x,ratio.y);
+ if(look<.5){
+   vec2 coord=crop.yz+d/crop.x;
+   vec3 raw=texture2D(photo,coord).rgb;
+   if(laptop<.5)raw=mix(raw,texture2D(photo,crop.yz+d/1.16).rgb,smoothstep(.92,1.,t));
+   float l=dot(raw,vec3(.2126,.7152,.0722));
+   float dotValue=texture2D(pattern,px/256.).r;
+   float grain=texture2D(pattern,(px+floor(vec2(137.,293.)*seed))/256.).r;
+   float vignette=1.-.97*smoothstep(.23,.59,length(q*vec2(1.05,1.)));
+   l=pow(clamp((l-.072)*1.18,0.,1.),.77)*vignette;
+   l=mix(vignette*.38,l,phase.y);
+   float threshold=mix(grain,dotValue,.90*phase.y);
+   float print=mix(l,smoothstep(threshold-.065,threshold+.065,l),.41);
+   print=clamp(print+(grain-.5)*.25,0.,1.)*smoothstep(.0,.085,l);
+   vec3 ink=print*vec3(1.,.866,.811);
+   float scroll=min(t,.1)*1.25*(1.-smoothstep(.10,.19,t));
+   vec2 offset=vec2(-.47,.496)*scroll*(1.-smoothstep(.35,.49,abs(q.y)));
+   gl_FragColor=vec4(mix(texture2D(intro,uv+offset).rgb,ink,phase.x),1.);
+   return;
+ }
  vec3 col=texture2D(photo,.5+d/(1.+t*speed)).rgb;
  if(t>.92) col=mix(col,texture2D(photo,.5+d*(1.+(1.-t)*speed)).rgb,smoothstep(.92,1.,t));
  float l=dot(col,vec3(.2126,.7152,.0722));
- float b=texture2D(pattern,(floor(px/1.5)+.5)/8.).r-.5;
- if(look<.5) l=mix(l,step(.5,l+b),.40);
- else if(look<1.5) l*=.83+.17*cos(px.y*1.0472);
+ if(look<1.5) l*=.83+.17*cos(px.y*1.0472);
  float n=fract(52.982*fract(dot(floor(px),vec2(.06711056,.00583715))+seed));
  l=clamp(l+(n-.5)*.23,0.,1.)*(1.-.84*smoothstep(.17,.72,length(q)));
  gl_FragColor=vec4(l*vec3(1.,.881,.808),1.);
@@ -92,9 +178,10 @@ export function renderer(canvas) {
     antialias: false,
     preserveDrawingBuffer: true,
   });
-  const desk = frame();
+  const desk = frame(),
+    intro = frame(true);
   if (!gl) {
-    const draw = cpu(canvas, desk);
+    const draw = cpu(canvas, desk, intro);
     const resize = (scale) => {
       canvas.width = W * scale;
       canvas.height = H * scale;
@@ -130,7 +217,7 @@ export function renderer(canvas) {
   gl.vertexAttribPointer(a, 2, gl.FLOAT, false, 0, 0);
   const loc = (name) => gl.getUniformLocation(program, name);
   const T = gl.TEXTURE_2D;
-  ["photo", "desk", "pattern"].forEach((name, i) => {
+  ["photo", "desk", "pattern", "intro"].forEach((name, i) => {
     gl.activeTexture(gl.TEXTURE0 + i);
     gl.bindTexture(T, gl.createTexture());
     gl.uniform1i(loc(name), i);
@@ -138,21 +225,31 @@ export function renderer(canvas) {
       gl.texParameteri(T, k, i === 2 ? gl.NEAREST : gl.LINEAR);
     for (const k of [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T])
       gl.texParameteri(T, k, i === 2 ? gl.REPEAT : gl.CLAMP_TO_EDGE);
-    if (i === 1) gl.texImage2D(T, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, desk);
+    if (i === 1 || i === 3)
+      gl.texImage2D(
+        T,
+        0,
+        gl.RGBA,
+        gl.RGBA,
+        gl.UNSIGNED_BYTE,
+        i === 3 ? intro : desk,
+      );
     if (i === 2)
       gl.texImage2D(
         T,
         0,
         gl.LUMINANCE,
-        8,
-        8,
+        256,
+        256,
         0,
         gl.LUMINANCE,
         gl.UNSIGNED_BYTE,
-        bayer.map((v) => 4 * v + 2),
+        dots,
       );
   });
   gl.activeTexture(gl.TEXTURE0);
+  const crop = loc("crop"),
+    phase = loc("phase");
   const u = ["speed", "t", "seed", "look", "laptop"].map(loc),
     size = loc("size"),
     res = loc("res");
@@ -163,6 +260,9 @@ export function renderer(canvas) {
       gl.uniform2f(size, img.width, img.height);
       last = img;
     }
+    const [z, x, y, reveal, focus] = motion(img, t, speed, laptop);
+    gl.uniform3f(crop, z, x, y);
+    gl.uniform2f(phase, reveal, focus);
     gl.viewport(0, 0, canvas.width, canvas.height);
     gl.uniform2f(res, canvas.width, canvas.height);
     [speed, t, Math.random(), look, +laptop].forEach((v, i) =>
@@ -171,37 +271,39 @@ export function renderer(canvas) {
     gl.drawArrays(gl.TRIANGLES, 0, 3);
   };
 }
-function cpu(canvas, desk) {
+function cpu(canvas, desk, intro) {
   const p = canvas.getContext("2d", { willReadFrequently: true });
   return (img, t, { speed, look, laptop }) => {
     const w = canvas.width,
       h = canvas.height,
       r = w / W;
+    const [zoom, cx, cy, reveal, focus] = motion(img, t, speed, laptop);
+    const theta = look ? angle : 0.49;
     p.save();
     p.scale(r, r);
-    if (laptop) p.drawImage(desk, 0, 0);
+    if (laptop) p.drawImage(look ? desk : intro, 0, 0);
     p.translate(540, laptop ? 840 : 960);
-    if (laptop) p.rotate(angle);
+    if (laptop) p.rotate(theta);
     const height = laptop ? 1240 : H;
     p.beginPath();
-    p.rect(-height / 2, -height / 2, height, height);
+    p.rect(-W * 2, -height / 2, W * 4, height);
     p.clip();
     function draw(z) {
       let s =
         z * Math.max((laptop ? height : W) / img.width, height / img.height);
       p.drawImage(
         img,
-        (-img.width * s) / 2,
-        (-img.height * s) / 2,
+        -img.width * s * (look ? 0.5 : cx),
+        -img.height * s * (look ? 0.5 : cy),
         img.width * s,
         img.height * s,
       );
     }
-    draw(1 + t * speed);
-    if (t > 0.92) {
+    draw(look ? 1 + t * speed : zoom);
+    if (t > 0.92 && (look || !laptop)) {
       let f = (t - 0.92) / 0.08;
       p.globalAlpha = f * f * (3 - 2 * f);
-      draw(1 / (1 + (1 - t) * speed));
+      draw(look ? 1 / (1 + (1 - t) * speed) : 1.16);
       p.globalAlpha = 1;
     }
     let g = p.createRadialGradient(0, 0, 190, 0, 0, height * 0.72);
@@ -212,27 +314,39 @@ function cpu(canvas, desk) {
     p.restore();
     const data = p.getImageData(0, 0, w, h),
       d = data.data;
+    const cs = Math.cos(theta),
+      sn = Math.sin(theta);
     for (let i = 0; i < d.length; i += 4) {
       let x = (((i / 4) % w) + 0.5) / r,
         y = (Math.floor(i / 4 / w) + 0.5) / r;
-      if (laptop && Math.abs((y - 840) * 0.9759 - (x - 540) * 0.2182) > 620)
-        continue;
+      if (laptop && Math.abs((y - 840) * cs - (x - 540) * sn) > 620) continue;
       let l = d[i] * 0.2126 + d[i + 1] * 0.7152 + d[i + 2] * 0.0722;
-      if (!look)
+      if (!look) {
+        const noise = Math.random();
+        const threshold =
+          noise * (1 - 0.9 * focus) +
+          (0.9 * focus * dots[((y & 255) << 8) + (x & 255)]) / 255;
+        const lum =
+          Math.max(0, Math.min(1, (l / 255 - 0.072) * 1.18)) ** 0.77 * focus +
+          0.25 * (1 - focus);
         l =
-          0.6 * l +
-          (l >
-          253 -
-            4 * bayer[(Math.floor(y / 1.5) & 7) * 8 + (Math.floor(x / 1.5) & 7)]
-            ? 102
-            : 0);
+          255 *
+          (0.59 * lum +
+            0.41 * smooth(threshold - 0.065, threshold + 0.065, lum) +
+            (noise - 0.5) * 0.25) *
+          smooth(0, 0.085, lum);
+      }
       if (look === 1) l *= 0.83 + 0.17 * Math.cos(y * 1.0472);
-      l += (Math.random() - 0.5) * 59;
+      if (look) l += (Math.random() - 0.5) * 59;
       d[i] = l;
       d[i + 1] = l * 0.881;
       d[i + 2] = l * 0.808;
     }
     p.putImageData(data, 0, 0);
+    if (!look && laptop && reveal < 1) {
+      p.globalAlpha = 1 - reveal;
+      p.drawImage(intro, 0, 0, w, h);
+      p.globalAlpha = 1;
+    }
   };
 }
-
